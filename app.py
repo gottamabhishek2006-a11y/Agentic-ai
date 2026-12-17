@@ -1,12 +1,46 @@
 """ShopAssist - simple Streamlit UI.   Run:  streamlit run app.py
 Enter a ticket ID (e.g. T00042) to resolve it, or just chat. Type 0 to start over."""
+import os
 import re
+import sqlite3
 
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 
 import agent
+import generate_data
 import tools
-from db import query_one
+from db import DB_PATH, query_one
+
+
+def _load_api_key_from_secrets():
+    """Populate GROQ_API_KEY from Streamlit secrets when deploying without .env."""
+    if os.getenv("GROQ_API_KEY") or os.getenv("groq_api_key"):
+        return
+    try:
+        for name in ("GROQ_API_KEY", "groq_api_key"):
+            if name in st.secrets:
+                os.environ["GROQ_API_KEY"] = st.secrets[name]
+                return
+    except (FileNotFoundError, StreamlitSecretNotFoundError):
+        pass
+
+
+@st.cache_resource
+def _ensure_database():
+    """Generate starter data if shopease.db is missing or uninitialized."""
+    if DB_PATH.exists() and DB_PATH.stat().st_size > 0:
+        try:
+            if query_one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tickets'"):
+                return True
+        except sqlite3.Error:
+            pass
+    generate_data.main()
+    return True
+
+
+_load_api_key_from_secrets()
+_ensure_database()
 
 st.title("ShopAssist")
 st.caption("Enter a ticket ID like T00042 to resolve it, or just chat. "
